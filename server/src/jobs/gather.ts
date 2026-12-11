@@ -66,12 +66,16 @@ function feedImage(it: Item): string | null {
   for (const k of ['media:content', 'media:thumbnail', 'enclosure', 'image']) {
     for (const v of [it[k]].flat()) {
       const url = typeof v === 'string' ? v : (v as Record<string, unknown> | undefined)?.['@_url'];
-      if (typeof url === 'string' && /^https?:/.test(url)) return url;
+      if (typeof url === 'string' && usable(url)) return url;
     }
   }
   const m = String(it.description ?? '').match(/<img[^>]+src=["']([^"']+)/i);
-  return m?.[1]?.startsWith('http') ? m[1] : null;
+  return usable(m?.[1]);
 }
+
+// Site-wide stock images (logos, emblems, default share images) are not news photos.
+const PLACEHOLDER = /og-image|placeholder|emblem|favicon|default[-_.]|[-_/]logo[._-]|share-image|fallback/i;
+const usable = (u: string | null | undefined) => (u && /^https?:\/\//.test(u) && !PLACEHOLDER.test(u) ? u : null);
 
 async function pageImage(url: string): Promise<string | null> {
   try {
@@ -79,7 +83,7 @@ async function pageImage(url: string): Promise<string | null> {
     const html = (await res.text()).slice(0, 200_000);
     const m = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)/i)
       ?? html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i);
-    return m?.[1]?.startsWith('http') ? m[1].replace(/&amp;/g, '&') : null;
+    return usable(m?.[1]?.replace(/&amp;/g, '&'));
   } catch { return null; }
 }
 
@@ -117,6 +121,8 @@ export async function backfillImages() {
   // An image an outlet reuses on 3+ articles is its stock placeholder (logo, emblem), not a news photo: drop it.
   await q(`update articles set image_url = null where image_url in (
     select image_url from articles where image_url is not null group by image_url having count(*) >= 3)`);
+  await q(`update articles set image_url = null where image_url ~* $1`, [PLACEHOLDER.source]);
+  await q(`update cards set image_url = null where image_url ~* $1`, [PLACEHOLDER.source]);
   await q(`update cards set image_url = null where image_url is not null and image_url not in (
     select image_url from articles where image_url is not null)`);
   const cards = await q<{ id: string }>(`
