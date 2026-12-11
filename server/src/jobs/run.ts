@@ -6,13 +6,20 @@ import { edition } from './edition.js';
 import { publish } from './publish.js';
 import { pool } from '../lib/db.js';
 
+// Each step runs even if an earlier one fails (e.g. a quota), so the feed keeps publishing.
+const errors: string[] = [];
+async function step<T extends object>(name: string, fn: () => Promise<T>): Promise<Partial<T>> {
+  try { return await fn(); } catch (e) { console.error(`${name} failed:`, e); errors.push(name); return {}; }
+}
+
 async function tick() {
-  const g = await gather();
-  const e = await edition();
-  const i = await backfillImages();
-  const h = await heat();
-  const p = await publish();
-  return { ...g, ...e, ...i, ...h, ...p };
+  const g = await step('gather', gather);
+  const e = await step('edition', edition);
+  const i = await step('images', backfillImages);
+  const h = await step('heat', heat);
+  const p = await step('publish', publish);
+  if (errors.length) process.exitCode = 1; // still shows red in Actions so failures get noticed
+  return { ...g, ...e, ...i, ...h, ...p, failed: errors };
 }
 
 const jobs = { tick, gather, images: backfillImages, heat, edition, publish } as const;

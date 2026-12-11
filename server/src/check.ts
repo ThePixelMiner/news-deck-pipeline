@@ -19,8 +19,14 @@ await check('1. Gemini', ['GEMINI_API_KEY'], async () => {
   for await (const m of await ai.models.list()) if (m.name && /flash|embedding/.test(m.name)) names.push(m.name.replace('models/', ''));
   console.log('Models this key can use:', names.join(', '));
   const r = await ai.models.generateContent({ model: env.WRITE_MODEL ?? 'gemini-3.5-flash-lite', contents: 'Reply with the single word: ready' });
-  const e = await ai.models.embedContent({ model: 'gemini-embedding-001', contents: 'test', config: { outputDimensionality: 768 } });
-  return `writes ("${r.text?.trim()}") and embeds (${e.embeddings?.[0]?.values?.length} numbers)`;
+  return `writes ("${r.text?.trim()}")`;
+});
+
+await check('1b. Local embeddings', [], async () => {
+  const { embedLocal } = await import('./lib/embed-local.js');
+  const [a, b, c] = await embedLocal(['Heavy rain lashes Chennai, schools shut', 'சென்னையில் கனமழை, பள்ளிகளுக்கு விடுமுறை', 'India beat Australia in the second Test']);
+  const cos = (x: number[], y: number[]) => x.reduce((s, v, i) => s + v * y[i], 0);
+  return `${a.length} numbers; same story EN/TA similarity ${cos(a, b).toFixed(2)}, different story ${cos(a, c).toFixed(2)}`;
 });
 
 await check('2. Supabase database', ['DATABASE_URL'], async () => {

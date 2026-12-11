@@ -11,26 +11,8 @@ export async function embed(text: string): Promise<number[]> {
   return values;
 }
 
-// Many texts per call. The free tier counts each text as one request, at most 100 a minute,
-// so send 90 at a time and wait out the minute between batches (and once more on a 429).
-export async function embedMany(texts: string[]): Promise<number[][]> {
-  const out: number[][] = [];
-  for (let i = 0; i < texts.length; i += 90) {
-    if (i > 0) await new Promise(r => setTimeout(r, 61_000));
-    const chunk = texts.slice(i, i + 90).map(t => t.slice(0, 8000));
-    const call = () => ai.models.embedContent({ model: config.EMBED_MODEL, contents: chunk, config: { outputDimensionality: 768 } });
-    let res;
-    try { res = await call(); } catch (err) {
-      if (!String((err as Error).message).includes('429')) throw err;
-      await new Promise(r => setTimeout(r, 62_000));
-      res = await call();
-    }
-    const vecs = res.embeddings?.map(e => e.values ?? []) ?? [];
-    if (vecs.length !== chunk.length || vecs.some(v => !v.length)) throw new Error('embedding batch incomplete');
-    out.push(...vecs);
-  }
-  return out;
-}
+// Embeddings now run on the runner (see embed-local.ts); kept as one entry point for the jobs.
+export { embedLocal as embedMany } from './embed-local.js';
 
 /** Run fn over items, n at a time. */
 export async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Promise<R[]> {

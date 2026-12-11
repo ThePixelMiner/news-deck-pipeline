@@ -9,7 +9,7 @@ const Env = z.object({
   // Fallback when the Gemini free quota runs out: OpenRouter, pay-per-use from prepaid credit.
   OPENROUTER_API_KEY: z.string().optional(),
   OPENROUTER_MODEL: z.string().default('google/gemini-2.5-flash-lite'),
-  MAX_WRITES_PER_TICK: z.coerce.number().default(40), // keeps AI calls inside the free daily quota
+  MAX_WRITES_PER_TICK: z.coerce.number().default(12), // 12 per 15-min run ≈ 1,100 stories/day, inside the models' free daily quotas
   MIN_SOURCES: z.coerce.number().default(1), // 1 = single-source cards allowed (labelled "1 source" in the app)
   // Static feed on Cloudflare R2 (S3 API). Egress is free, so readers cost nothing.
   R2_ACCOUNT_ID: z.string(),

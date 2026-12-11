@@ -91,7 +91,7 @@ async function attachToStory(articleId: string, vec: number[], o: Outlet) {
   const v = toVector(vec);
   const [near] = await q<{ id: string; d: number }>(
     `select id, centroid <=> $1 as d from stories
-     where status not in ('rejected','expired') and last_update > now() - interval '48 hours'
+     where centroid is not null and status not in ('rejected','expired') and last_update > now() - interval '48 hours'
      order by centroid <=> $1 limit 1`,
     [v],
   );
