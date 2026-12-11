@@ -1,7 +1,12 @@
 name: Check services
 # Run by hand (Actions tab > Check services > Run workflow) after adding a key.
 # Reads keys from repository secrets; prints only OK / FAIL / NOT SET.
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      embed_model:
+        description: Local embedding model to test (blank = default)
+        required: false
 permissions:
   contents: read
 jobs:
