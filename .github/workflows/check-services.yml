@@ -22,7 +22,7 @@ jobs:
       - uses: actions/cache@v4   # the embedding model (~120 MB), downloaded once
         with:
           path: ~/.cache/news-deck-models
-          key: models-multilingual-minilm-v1
+          key: models-${{ inputs.embed_model || 'default' }}-v1
       - run: npx tsx src/check.ts
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -31,3 +31,4 @@ jobs:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          EMBED_LOCAL_MODEL: ${{ inputs.embed_model }}

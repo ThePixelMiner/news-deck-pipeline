@@ -4,7 +4,9 @@
 import * as hf from '@huggingface/transformers';
 
 hf.env.cacheDir = process.env.MODEL_CACHE ?? `${process.env.HOME ?? '/tmp'}/.cache/news-deck-models`;
-const MODEL = 'Xenova/paraphrase-multilingual-MiniLM-L12-v2';
+const MODEL = process.env.EMBED_LOCAL_MODEL || 'Xenova/paraphrase-multilingual-MiniLM-L12-v2';
+// e5 models expect a 'query: ' prefix on every text.
+const PREFIX = MODEL.includes('e5') ? 'query: ' : '';
 // Typed loosely: the library's pipeline() overloads are too complex for the type checker.
 type Extractor = (texts: string[], o: { pooling: 'mean'; normalize: boolean }) => Promise<{ tolist(): unknown }>;
 let extractor: Promise<Extractor> | null = null;
@@ -14,7 +16,7 @@ export async function embedLocal(texts: string[]): Promise<number[][]> {
   const ex = await extractor;
   const out: number[][] = [];
   for (let i = 0; i < texts.length; i += 32) {
-    const batch = texts.slice(i, i + 32).map(t => t.slice(0, 1000));
+    const batch = texts.slice(i, i + 32).map(t => PREFIX + t.slice(0, 1000));
     const res = await ex(batch, { pooling: 'mean', normalize: true });
     out.push(...(res.tolist() as number[][]));
   }

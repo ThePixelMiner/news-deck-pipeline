@@ -24,9 +24,17 @@ await check('1. Gemini', ['GEMINI_API_KEY'], async () => {
 
 await check('1b. Local embeddings', [], async () => {
   const { embedLocal } = await import('./lib/embed-local.js');
-  const [a, b, c] = await embedLocal(['Heavy rain lashes Chennai, schools shut', 'சென்னையில் கனமழை, பள்ளிகளுக்கு விடுமுறை', 'India beat Australia in the second Test']);
-  const cos = (x: number[], y: number[]) => x.reduce((s, v, i) => s + v * y[i], 0);
-  return `${a.length} numbers; same story EN/TA similarity ${cos(a, b).toFixed(2)}, different story ${cos(a, c).toFixed(2)}`;
+  const texts = [
+    'Heavy rain lashes Chennai, schools shut on Friday',            // 0
+    'சென்னையில் கனமழை: வெள்ளிக்கிழமை பள்ளிகளுக்கு விடுமுறை',            // 1 same, Tamil
+    'Schools closed in Chennai as heavy rain continues',            // 2 same, English
+    'India beat Australia by 6 wickets in the second Test',          // 3 different
+    'Madurai corporation to widen roads near Meenakshi temple',      // 4 different, local
+    'சென்னை மெட்ரோ இரண்டாம் கட்ட பணிகள் தாமதம்',                    // 5 different, Tamil
+  ];
+  const v = await embedLocal(texts);
+  const cos = (x: number[], y: number[]) => x.reduce((s, n, i) => s + n * y[i], 0).toFixed(2);
+  return `same EN/TA ${cos(v[0], v[1])}, same EN/EN ${cos(v[0], v[2])}, diff ${cos(v[0], v[3])} ${cos(v[0], v[4])} ${cos(v[0], v[5])} ${cos(v[1], v[5])}`;
 });
 
 await check('2. Supabase database', ['DATABASE_URL'], async () => {
