@@ -6,9 +6,11 @@ import * as hf from '@huggingface/transformers';
 hf.env.cacheDir = process.env.MODEL_CACHE ?? `${process.env.HOME ?? '/tmp'}/.cache/news-deck-models`;
 const MODEL = process.env.EMBED_LOCAL_MODEL || 'Xenova/paraphrase-multilingual-MiniLM-L12-v2';
 // e5 models expect a 'query: ' prefix on every text.
+// LaBSE is trained on its first-token output; the others on the mean.
+const POOLING: 'mean' | 'cls' = (process.env.EMBED_POOLING as 'mean' | 'cls') || (MODEL.includes('LaBSE') ? 'cls' : 'mean');
 const PREFIX = MODEL.includes('e5') ? 'query: ' : '';
 // Typed loosely: the library's pipeline() overloads are too complex for the type checker.
-type Extractor = (texts: string[], o: { pooling: 'mean'; normalize: boolean }) => Promise<{ tolist(): unknown }>;
+type Extractor = (texts: string[], o: { pooling: 'mean' | 'cls'; normalize: boolean }) => Promise<{ tolist(): unknown }>;
 let extractor: Promise<Extractor> | null = null;
 
 export async function embedLocal(texts: string[]): Promise<number[][]> {
@@ -17,7 +19,7 @@ export async function embedLocal(texts: string[]): Promise<number[][]> {
   const out: number[][] = [];
   for (let i = 0; i < texts.length; i += 32) {
     const batch = texts.slice(i, i + 32).map(t => PREFIX + t.slice(0, 1000));
-    const res = await ex(batch, { pooling: 'mean', normalize: true });
+    const res = await ex(batch, { pooling: POOLING, normalize: true });
     out.push(...(res.tolist() as number[][]));
   }
   return out;
