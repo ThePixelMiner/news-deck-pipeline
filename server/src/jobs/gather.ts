@@ -30,7 +30,10 @@ export async function gather() {
   const all = fetched.flat();
   const known = new Set((await q<{ url: string }>(`select url from articles where url = any($1)`, [all.map(x => x.it.link!)])).map(r => r.url));
   const seen = new Set<string>();
-  const fresh = all.filter(x => !known.has(x.it.link!) && !seen.has(x.it.link!) && seen.add(x.it.link!));
+  // At most 270 new articles a run (3 embedding batches); the rest wait for the next run.
+  const fresh = all.filter(x => !known.has(x.it.link!) && !seen.has(x.it.link!) && seen.add(x.it.link!))
+    .sort((a, b) => (Date.parse(String(b.it.pubDate)) || 0) - (Date.parse(String(a.it.pubDate)) || 0))
+    .slice(0, 270);
   if (!fresh.length) return { added: 0 };
 
   // 3. Embed in batches and find photos in parallel.
