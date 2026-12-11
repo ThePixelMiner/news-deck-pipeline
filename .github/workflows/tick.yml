@@ -1,0 +1,37 @@
+name: Tick
+# One full cycle: gather reports, write + check cards, score heat, publish the feed to R2.
+# Runs every 15 minutes, and by hand from the Actions tab.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '2-59/15 * * * *'   # every 15 min (public repo: free run time)
+permissions:
+  contents: read
+concurrency:
+  group: tick
+  cancel-in-progress: false
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+      - run: npx tsx src/jobs/run.ts tick
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          ITEMS_PER_FEED: '15'
+          PUSH_ENABLED: 'off'

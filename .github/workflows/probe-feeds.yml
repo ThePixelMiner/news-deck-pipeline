@@ -1,0 +1,27 @@
+name: Probe feeds
+on:
+  workflow_dispatch:
+    inputs:
+      urls:
+        description: Space-separated feed URLs
+        required: true
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+      - run: npx tsx src/probe-feeds.ts $URLS
+        env:
+          URLS: ${{ inputs.urls }}
