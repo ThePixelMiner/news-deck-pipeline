@@ -5,6 +5,7 @@
 //   cards/<id>.json                    the opened card: summary, sources, coverage, poll
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 import { q } from '../lib/db.js';
+import { pool } from '../lib/ai.js';
 import { config } from '../lib/config.js';
 
 const r2 = new S3Client({
@@ -65,7 +66,9 @@ const shorten = (t: string, words: number) => { const w = (t ?? '').split(/\s+/)
 export async function publish() {
   const live = await q(`
     select distinct on (c.story_id) c.*, s.scope, s.district, s.topic, s.heat,
-      (select count(*) from card_sources cs where cs.card_id = c.id)::int as source_count
+      (select count(*) from card_sources cs where cs.card_id = c.id)::int as source_count,
+      (select o.name from card_sources cs join articles a on a.id = cs.article_id join outlets o on o.id = a.outlet_id
+        where cs.card_id = c.id order by a.published_at limit 1) as outlet
     from cards c join stories s on s.id = c.story_id
     where s.status = 'live'
     order by c.story_id, c.version desc`);
@@ -83,7 +86,7 @@ export async function publish() {
           id: c.id, story_id: c.story_id, style: c.style, scope: c.scope, topic: c.topic,
           headline: lang === 'ta' ? c.headline_ta : c.headline_en,
           big_number: c.big_number, side_govt: c.side_govt, side_opp: c.side_opp, record_shows: c.record_shows,
-          image_url: c.image_url, source_count: c.source_count, created_at: c.created_at,
+          image_url: c.image_url, source_count: c.source_count, outlet: c.outlet, created_at: c.created_at,
         })),
       });
       await put(`feed/${slug(district)}/${lang}/rings.json`, { rings: topicRings(mine, district, lang) });
@@ -91,8 +94,10 @@ export async function publish() {
     }
   }
 
-  // One file per live card (a few dozen at most), rewritten each tick so sources and polls stay current.
-  for (const c of live) {
+  // One file per card. Each card version is new and never changes, so only write recent ones
+  // (keeps storage writes well inside the free tier). CARD_FILES=all rewrites every live card.
+  const recent = process.env.CARD_FILES === 'all' ? live : live.filter(c => +new Date(c.created_at) > Date.now() - 2 * 3.6e6);
+  await pool(recent, 8, async c => {
     const sources = await q(`
       select o.name, o.kind, o.lean, a.url, a.published_at
       from card_sources cs join articles a on a.id = cs.article_id join outlets o on o.id = a.outlet_id
@@ -102,8 +107,8 @@ export async function publish() {
     const [poll] = await q(`
       select id, question_en, question_ta, options from polls
       where story_id = $1 and not paused and now() between opens_at and closes_at`, [c.story_id]);
-    await put(`cards/${c.id}.json`, { card: c, sources, coverage, poll: poll ?? null }, 600);
+    await put(`cards/${c.id}.json`, { card: c, sources, coverage, poll: poll ?? null }, 3600);
     files++;
-  }
+  });
   return { files };
 }
