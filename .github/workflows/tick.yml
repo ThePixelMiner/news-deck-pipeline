@@ -28,7 +28,7 @@ jobs:
       - uses: actions/cache@v4   # the embedding model (~120 MB), downloaded once
         with:
           path: ~/.cache/news-deck-models
-          key: models-multilingual-minilm-v1
+          key: models-labse-v1
       - run: npx tsx src/jobs/run.ts tick
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

@@ -7,7 +7,7 @@ type Outlet = { id: string; feed_url: string; scope: string; district: string | 
 type Item = { title?: string; link?: string; description?: string; pubDate?: string; [k: string]: unknown };
 
 const parser = new XMLParser({ ignoreAttributes: false });
-const SAME_STORY = 0.18; // cosine distance; tune on real data
+const SAME_STORY = 0.16; // cosine distance (LaBSE): same story ≤ 0.09, different ≥ 0.21 in tests
 
 export async function gather() {
   const outlets = await q<Outlet>(`select id, feed_url, scope, district from outlets where active`);
