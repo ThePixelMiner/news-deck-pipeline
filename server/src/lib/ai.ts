@@ -176,3 +176,10 @@ export async function checkCard(draft: Draft, reports: { outlet: string; title: 
   return Check.parse(await generateJson(`Check this news card against the reports. facts_supported: every claim is stated in at least one report. facts_two_sources: every claim is stated in at least two different reports (false if there is only one report). List every unsupported claim and every quote that does not match a report word for word. A line saying something is not yet known, or saying plainly who a story affects, is not a claim. Tamil lines that translate supported English facts are supported. \n\nCARD\n${JSON.stringify((({ image_query, is_news, style, scope, district, topic, risk, framing, ...rest }) => rest)(draft))}\n\n${text}`, 0, Check));
 }
 
+
+// Hoax check: does this fact-check debunk the claim this card reports? Strict yes/no.
+export async function sameClaim(card: string, factCheck: string): Promise<boolean> {
+  const r = z.object({ same_claim: z.boolean() });
+  const out = r.parse(await generateJson(`A news card and a fact-check article. Answer same_claim true only if the fact-check is about the very same specific claim or event the card reports (not just the same topic, place or person).\n\nCARD: ${card}\n\nFACT-CHECK: ${factCheck}`, 0, r));
+  return out.same_claim;
+}

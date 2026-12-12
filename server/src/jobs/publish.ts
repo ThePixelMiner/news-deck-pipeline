@@ -76,6 +76,8 @@ function styleExtra(c: any, lang: 'ta' | 'en') {
     quote: x.quote ?? null, quote_by: x[`quote_by_${lang}`] ?? null,
     timeline: x.timeline?.map((t: any) => ({ time: t.time, text: t[lang] })) ?? null,
     video: x.video ?? null,
+    // Hoax check: a fact-checker's verdict if one matched, else how many separate outlets report it.
+    check: x.check ?? { status: c.outlet_count >= 2 ? 'confirmed' : 'single', outlets: c.outlet_count },
   };
 }
 
@@ -85,6 +87,8 @@ export async function publish() {
   const live = await q(`
     select distinct on (c.story_id) c.*, s.scope, s.district, s.topic, s.heat,
       (select count(*) from card_sources cs where cs.card_id = c.id)::int as source_count,
+      (select count(distinct split_part(o.name, ':', 1)) from card_sources cs join articles a on a.id = cs.article_id
+        join outlets o on o.id = a.outlet_id where cs.card_id = c.id)::int as outlet_count,
       (select o.name from card_sources cs join articles a on a.id = cs.article_id join outlets o on o.id = a.outlet_id
         where cs.card_id = c.id order by a.published_at limit 1) as outlet
     from cards c join stories s on s.id = c.story_id
@@ -131,5 +135,48 @@ export async function publish() {
     await put(`cards/${c.id}.json`, { card: c, sources, coverage, poll: poll ?? null }, 3600);
     files++;
   });
+  await put('media.json', await mediaReport(), 900);
+  files++;
   return { files };
+}
+
+// Media report card: every outlet's framing calls over time, judged per report from its own words.
+// Low-confidence calls are left out of the totals. Outlet sections ("The Hindu: Chennai") count as one outlet.
+const bucket = (t: string | null) =>
+  !t ? 'other'
+  : /tamil nadu|state gov|tvk|vijay|chief minister/i.test(t) ? 'tn'
+  : /union|central|centre|modi|prime minister|bjp gov/i.test(t) ? 'union' : 'other';
+
+async function mediaReport() {
+  const rows = await q<{ outlet: string; toward: string | null; stance: string; week: string }>(`
+    select split_part(o.name, ':', 1) as outlet, f.toward, f.stance, to_char(date_trunc('week', f.created_at), 'YYYY-MM-DD') as week
+    from framings f join outlets o on o.id = f.outlet_id
+    where coalesce(f.confidence, 'medium') <> 'low'`);
+  const ex = await q<{ outlet: string; evidence: string; stance: string; toward: string; headline: string; url: string; at: Date }>(`
+    select * from (
+      select split_part(o.name, ':', 1) as outlet, f.evidence, f.stance, f.toward, c.headline_en as headline, a.url, f.created_at as at,
+        row_number() over (partition by split_part(o.name, ':', 1) order by f.created_at desc) as n
+      from framings f join outlets o on o.id = f.outlet_id join cards c on c.id = f.card_id join articles a on a.id = f.article_id
+      where f.evidence is not null and coalesce(f.confidence, 'medium') <> 'low') x where n <= 4`);
+  type Count = { supportive: number; neutral: number; critical: number };
+  const zero = (): Count => ({ supportive: 0, neutral: 0, critical: 0 });
+  const by = new Map<string, { reports: number; all: Count; tn: Count; union: Count; weeks: Map<string, { all: Count; tn: Count; union: Count }> }>();
+  for (const r of rows) {
+    const o = by.get(r.outlet) ?? { reports: 0, all: zero(), tn: zero(), union: zero(), weeks: new Map() };
+    by.set(r.outlet, o);
+    const k = r.stance as keyof Count, b = bucket(r.toward);
+    o.reports++; o.all[k]++;
+    const w = o.weeks.get(r.week) ?? { all: zero(), tn: zero(), union: zero() };
+    o.weeks.set(r.week, w); w.all[k]++;
+    if (b === 'tn' || b === 'union') { o[b][k]++; w[b][k]++; }
+  }
+  return {
+    updated: new Date().toISOString(),
+    method: 'Each report is judged from its own words with one rubric for every outlet; supportive or critical calls need an exact quote, checked automatically.',
+    outlets: [...by.entries()].sort((a, b) => b[1].reports - a[1].reports).map(([name, o]) => ({
+      name, reports: o.reports, all: o.all, tn: o.tn, union: o.union,
+      weeks: [...o.weeks.entries()].sort().map(([week, w]) => ({ week, ...w })),
+      examples: ex.filter(e => e.outlet === name).map(({ outlet, ...e }) => e),
+    })),
+  };
 }
