@@ -49,6 +49,7 @@ export async function edition() {
     // single-source politics or risky stories always go to an editor
     const needsEditor = draft.risk !== null || draft.style === 'sides' || (outlets < 2 && draft.topic === 'politics');
     const status = !passed ? 'rejected' : needsEditor ? 'needs_editor' : 'live';
+    if (!passed) console.log(`rejected ${id} (${draft.style}): ${check.problems.slice(0, 3).join(' | ').slice(0, 300)}`);
 
     const [prev] = await q<{ v: number }>(`select coalesce(max(version),0) as v from cards where story_id = $1`, [id]);
     const [card] = await q<{ id: string }>(`
