@@ -130,6 +130,10 @@ export async function backfillImages() {
   await q(`update cards set image_url = null where image_credit is null and image_url ~* $1`, [PLACEHOLDER.source]);
   await q(`update cards set image_url = null where image_credit is null and image_url is not null and image_url not in (
     select image_url from articles where image_url is not null)`);
+  // A library photo shared by two live cards: keep it on the newest, find another for the rest.
+  await q(`update cards c set image_url = null, image_credit = null where c.image_credit is not null and exists (
+    select 1 from cards d join stories s on s.id = d.story_id where s.status = 'live' and d.image_url = c.image_url
+      and d.id <> c.id and d.created_at > c.created_at)`);
   const cards = await q<{ id: string; story_id: string; image_query: string | null; headline_en: string; topic: string | null; district: string | null }>(`
     select c.id, c.story_id, c.image_query, c.headline_en, s.topic, s.district from cards c join stories s on s.id = c.story_id
     where s.status = 'live' and c.image_url is null order by c.created_at desc limit 40`);
