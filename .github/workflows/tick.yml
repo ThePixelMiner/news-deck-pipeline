@@ -1,6 +1,6 @@
 name: Tick
 # One full cycle: gather reports, write + check cards, score heat, publish the feed to R2.
-# Runs every 15 minutes, and by hand from the Actions tab.
+# Runs every 15 minutes, and by hand from the Actions tab. Schedule re-saved by the repo owner so GitHub runs it.
 on:
   workflow_dispatch:
   schedule:
