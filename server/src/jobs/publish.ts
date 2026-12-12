@@ -97,6 +97,16 @@ export async function publish() {
   // Newest first, with a head start for nearer news: local +6h, Tamil Nadu +3h.
   const boost: Record<string, number> = { local: 6, tn: 3, india: 0, world: 0 };
   const fresh = (c: { created_at: Date; scope: string }) => +c.created_at / 3.6e6 + (boost[c.scope] ?? 0);
+  // Per card: how its reports frame it (supportive / neutral / critical), for the framing bar on the feed.
+  const framing = new Map<string, Record<string, number>>();
+  for (const r of await q<{ card_id: string; stance: string; n: number }>(`
+    select cs.card_id, coalesce(f.stance, 'neutral') as stance, count(*)::int as n from card_sources cs
+    left join framings f on f.card_id = cs.card_id and f.article_id = cs.article_id
+    where cs.card_id = any($1) group by 1, 2`, [live.map(c => c.id)])) {
+    const m = framing.get(r.card_id) ?? { supportive: 0, neutral: 0, critical: 0 };
+    m[r.stance] = (m[r.stance] ?? 0) + r.n;
+    framing.set(r.card_id, m);
+  }
   let files = 0;
   for (const district of config.DISTRICTS.split(',').map(d => d.trim())) {
     const mine = live.filter(c => c.scope !== 'local' || c.district === district)
@@ -111,6 +121,7 @@ export async function publish() {
           big_number: c.big_number, side_govt: c.side_govt, side_opp: c.side_opp, record_shows: c.record_shows,
           image_url: c.image_url, image_credit: c.image_credit ?? null, source_count: c.source_count,
           ...styleExtra(c, lang), outlet: c.outlet, created_at: c.created_at,
+          framing: framing.get(c.id) ?? { supportive: 0, neutral: c.source_count, critical: 0 },
         })),
       });
       await put(`feed/${slug(district)}/${lang}/rings.json`, { rings: topicRings(mine, district, lang) });
