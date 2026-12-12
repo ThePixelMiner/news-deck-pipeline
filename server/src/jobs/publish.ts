@@ -118,7 +118,7 @@ export async function publish() {
   const recent = process.env.CARD_FILES === 'all' ? live : live.filter(c => +new Date(c.created_at) > Date.now() - 2 * 3.6e6);
   await pool(recent, 8, async c => {
     const sources = await q(`
-      select o.name, o.kind, a.url, a.published_at, f.toward, coalesce(f.stance, 'neutral') as stance, f.evidence
+      select o.name, o.kind, a.url, a.published_at, f.toward, coalesce(f.stance, 'neutral') as stance, f.evidence, f.confidence
       from card_sources cs join articles a on a.id = cs.article_id join outlets o on o.id = a.outlet_id
       left join framings f on f.card_id = cs.card_id and f.article_id = a.id
       where cs.card_id = $1 order by a.published_at`, [c.id]);

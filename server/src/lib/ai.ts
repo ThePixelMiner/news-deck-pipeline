@@ -53,6 +53,7 @@ export const Draft = z.object({
     toward: z.string().nullable(),
     stance: z.enum(['supportive', 'critical', 'neutral']),
     evidence: z.string().nullable(),
+    confidence: z.enum(['high', 'medium', 'low']),
   })),
   image_query: z.string(),
   is_news: z.boolean(),
@@ -101,6 +102,7 @@ ${n >= 2
   (e.g. "Tamil Nadu government", "Union government", "DMK"), or null if none. stance: "supportive" if the report's
   own wording favours them (praise, their claims stated as fact, critics left out), "critical" if it disfavours them
   (blame, loaded words, only critics quoted), else "neutral". Plain reporting of facts is "neutral".
+  confidence: how sure you are of the stance from the wording alone.
   evidence: for supportive or critical, up to 15 words copied EXACTLY from that report that show it; else null.
 - image_query: 2 to 5 English words to find a real photo of the story's subject in a free photo library:
   the place, landmark, public figure, organisation or object (e.g. "Chennai Marina beach", "Airbus A320",
@@ -155,7 +157,8 @@ async function generateJson(prompt: string, temperature: number, schema: z.ZodTy
 }
 
 export async function writeCard(reports: { outlet: string; title: string; body: string; at?: string }[]): Promise<{ draft: Draft; promptVersion: string }> {
-  const text = reports.map((r, i) => `REPORT ${i + 1} (${r.outlet}${r.at ? ', ' + r.at : ''})\n${r.title}\n${r.body}`).join('\n\n');
+  // Outlet names are left out on purpose: framing is judged from the words alone, the same way for every outlet.
+  const text = reports.map((r, i) => `REPORT ${i + 1}${r.at ? ' (' + r.at + ')' : ''}\n${r.title}\n${r.body}`).join('\n\n');
   const draft = Draft.parse(await generateJson(`${RULES(new Set(reports.map(r => r.outlet)).size)}\n\n${text}`, 0.2, Draft));
   return { draft, promptVersion: PROMPT_VERSION };
 }

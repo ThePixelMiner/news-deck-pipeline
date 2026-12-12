@@ -71,9 +71,9 @@ export async function edition() {
       const r = reports[f.report - 1];
       if (!r) continue;
       const ok = f.stance !== 'neutral' && f.evidence && norm(r.title + ' ' + r.body).includes(norm(f.evidence));
-      await q(`insert into framings (card_id, article_id, outlet_id, toward, stance, evidence)
-               select $1, $2, outlet_id, $3, $4, $5 from articles where id = $2 on conflict do nothing`,
-        [card.id, r.article_id, f.toward, ok ? f.stance : 'neutral', ok ? f.evidence : null]);
+      await q(`insert into framings (card_id, article_id, outlet_id, toward, stance, evidence, confidence)
+               select $1, $2, outlet_id, $3, $4, $5, $6 from articles where id = $2 on conflict do nothing`,
+        [card.id, r.article_id, f.toward, ok ? f.stance : 'neutral', ok ? f.evidence : null, f.confidence]);
     }
 
     await q(`update stories set status = $2, topic = $3, risk = $4, scope = $5, district = $6 where id = $1`,
