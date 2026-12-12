@@ -134,6 +134,9 @@ export async function backfillImages() {
     select c.id, c.story_id, c.image_query, c.headline_en, s.topic, s.district from cards c join stories s on s.id = c.story_id
     where s.status = 'live' and c.image_url is null order by c.created_at desc limit 40`);
   const found = { outlet: 0, library: 0, fallback: 0, none: 0 };
+  // Photos already on live cards: a library photo is never repeated across the deck.
+  const used = new Set((await q<{ image_url: string }>(`select c.image_url from cards c join stories s on s.id = c.story_id
+    where s.status = 'live' and c.image_url is not null`)).map(r => r.image_url));
   for (const c of cards) {
     const srcs = await q<{ id: string; url: string; image_url: string | null }>(`
       select a.id, a.url, a.image_url from articles a
@@ -148,10 +151,11 @@ export async function backfillImages() {
     if (img) { await q(`update cards set image_url = $2 where id = $1`, [c.id, img]); found.outlet++; continue; }
 
     const query = c.image_query || c.headline_en.split(' ').slice(0, 5).join(' ');
-    let lib = await freePhoto(query);
+    let lib = await freePhoto(query, used);
     let kind: 'library' | 'fallback' = 'library';
-    if (!lib) { lib = await freePhoto(fallbackQuery(c.topic, c.district)); kind = 'fallback'; }
+    if (!lib) { lib = await freePhoto(fallbackQuery(c.topic, c.district), used); kind = 'fallback'; }
     if (lib) {
+      used.add(lib.url);
       await q(`update cards set image_url = $2, image_credit = $3 where id = $1`, [c.id, lib.url, lib.credit]);
       found[kind]++;
     } else found.none++;
@@ -164,10 +168,10 @@ const OPEN = /^(cc0|cc by|cc by-sa|pdm|public domain|cc-by|cc-by-sa)/i;
 const clean = (s: unknown) => String(s ?? '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
 
 // A photo with a free licence that allows reuse, and its credit line ("Photo: Name / Wikimedia Commons, CC BY-SA 4.0").
-export async function freePhoto(query: string): Promise<{ url: string; credit: string } | null> {
+export async function freePhoto(query: string, avoid = new Set<string>()): Promise<{ url: string; credit: string } | null> {
   if (!query.trim()) return null;
   try {
-    const u = `https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=6`
+    const u = `https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=15`
       + `&gsrsearch=${encodeURIComponent(query + ' filetype:bitmap')}&prop=imageinfo&iiprop=url|extmetadata|size&iiurlwidth=1200`;
     const j: any = await (await fetch(u, { headers: UA, signal: AbortSignal.timeout(10_000) })).json();
     const pages = Object.values<any>(j.query?.pages ?? {}).sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
@@ -175,16 +179,16 @@ export async function freePhoto(query: string): Promise<{ url: string; credit: s
       const ii = p.imageinfo?.[0]; const m = ii?.extmetadata ?? {};
       const lic = clean(m.LicenseShortName?.value);
       if (!ii?.thumburl || !OPEN.test(lic) || (ii.width ?? 0) < 600 || ii.width < ii.height * 0.6) continue;
-      if (/logo|map|flag|seal|emblem|diagram|svg|chart|coat of arms/i.test(p.title)) continue;
+      if (/logo|map|flag|seal|emblem|diagram|svg|chart|coat of arms/i.test(p.title) || avoid.has(ii.thumburl)) continue;
       return { url: ii.thumburl, credit: `Photo: ${clean(m.Artist?.value) || 'Unknown'} / Wikimedia Commons, ${lic}` };
     }
   } catch {}
   try {
-    const r = await fetch(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(query)}&page_size=5&license_type=commercial&aspect_ratio=wide,square`,
+    const r = await fetch(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(query)}&page_size=12&license_type=commercial&aspect_ratio=wide,square`,
       { headers: UA, signal: AbortSignal.timeout(10_000) });
     const j: any = await r.json();
     for (const x of j.results ?? []) {
-      if (!x.url || (x.width && x.width < 600)) continue;
+      if (!x.url || (x.width && x.width < 600) || avoid.has(x.url)) continue;
       return { url: x.url, credit: `Photo: ${clean(x.creator) || 'Unknown'} / ${clean(x.source) || 'Openverse'}, ${String(x.license).toUpperCase()} ${x.license_version ?? ''}`.trim() };
     }
   } catch {}
@@ -200,5 +204,6 @@ function fallbackQuery(topic: string | null, district: string | null): string {
     sports: 'cricket stadium India', cinema: 'Indian cinema theatre', science: 'ISRO rocket launch', world: 'globe',
     crime: 'Tamil Nadu police', general: 'Tamil Nadu',
   };
-  return district ? `${district} city` : t[topic ?? 'general'] ?? 'Tamil Nadu';
+  const base = t[topic ?? 'general'] ?? 'Tamil Nadu';
+  return district && (topic === 'general' || !t[topic ?? '']) ? `${district} city` : base;
 }
