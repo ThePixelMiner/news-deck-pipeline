@@ -177,9 +177,17 @@ export async function checkCard(draft: Draft, reports: { outlet: string; title: 
 }
 
 
-// Hoax check: does this fact-check debunk the claim this card reports? Strict yes/no.
-export async function sameClaim(card: string, factCheck: string): Promise<boolean> {
-  const r = z.object({ same_claim: z.boolean() });
-  const out = r.parse(await generateJson(`A news card and a fact-check article. Answer same_claim true only if the fact-check is about the very same specific claim or event the card reports (not just the same topic, place or person).\n\nCARD: ${card}\n\nFACT-CHECK: ${factCheck}`, 0, r));
-  return out.same_claim;
+// Hoax check: how does this fact-check relate to the card? Strict: "debunks" only when it shows the card's own
+// main claim is false or misleading. A fact-check about a fake post on the same event is "related_hoax".
+export async function claimRelation(card: string, factCheck: string): Promise<'debunks' | 'related_hoax' | 'unrelated'> {
+  const r = z.object({ relation: z.enum(['debunks', 'related_hoax', 'unrelated']) });
+  const out = r.parse(await generateJson(`A news card and a fact-check article.
+relation = "debunks" only if the fact-check concludes that the main claim the card itself reports is false or misleading.
+relation = "related_hoax" if the fact-check is about the same event but debunks some other viral post, video or claim (the card's own report can still be true).
+relation = "unrelated" otherwise (same topic, place or person is not enough).
+
+CARD: ${card}
+
+FACT-CHECK: ${factCheck}`, 0, r));
+  return out.relation;
 }

@@ -3,7 +3,7 @@
 // Every card also gets an agreement status from how many separate outlets report it.
 import { XMLParser } from 'fast-xml-parser';
 import { q, toVector } from '../lib/db.js';
-import { embedMany, pool, sameClaim } from '../lib/ai.js';
+import { embedMany, pool, claimRelation } from '../lib/ai.js';
 
 const CHECKERS: Record<string, string> = {
   'Alt News': 'https://www.altnews.in/feed/',
@@ -37,6 +37,9 @@ export async function factcheck() {
         [i.url, i.checker, i.title, i.summary, verdictOf(`${i.title} ${i.summary}`), i.at ? new Date(i.at) : new Date(), toVector(vecs[k])]);
   }
 
+  // Checks made before the stricter relation test are redone.
+  await q(`update cards set extra = extra - 'check' where extra ? 'check' and (extra->'check'->>'v') is null`);
+
   // 2. Match recent fact-checks to cards from the last two days that haven't been checked yet.
   const checks = await q<{ url: string; checker: string; title: string; summary: string; verdict: string; embedding: string }>(`
     select url, checker, title, summary, verdict, embedding::text from factchecks where published_at > now() - interval '7 days'`);
@@ -54,10 +57,11 @@ export async function factcheck() {
       const f = checks[best.fi];
       if (f.verdict === 'checked') continue;
       // The wording is close: ask whether the fact-check really concerns this card's claim.
-      if (!(await sameClaim(`${c.headline_en}. ${c.summary_en}`, `${f.title}. ${f.summary}`).catch(() => false))) continue;
-      console.log(`factcheck ${best.sim.toFixed(3)} | ${c.headline_en.slice(0, 70)} <= ${f.checker}: ${f.title.slice(0, 70)}`);
+      const rel = await claimRelation(`${c.headline_en}. ${c.summary_en}`, `${f.title}. ${f.summary}`).catch(() => 'unrelated' as const);
+      if (rel === 'unrelated') continue;
+      console.log(`factcheck ${rel} ${best.sim.toFixed(3)} | ${c.headline_en.slice(0, 70)} <= ${f.checker}: ${f.title.slice(0, 70)}`);
       await q(`update cards set extra = extra || jsonb_build_object('check', $2::jsonb) where id = $1`,
-        [c.id, JSON.stringify({ status: f.verdict === 'false' ? 'false' : 'misleading', by: f.checker, url: f.url, title: f.title })]);
+        [c.id, JSON.stringify({ v: 2, status: rel === 'related_hoax' ? 'related' : f.verdict === 'false' ? 'false' : 'misleading', by: f.checker, url: f.url, title: f.title })]);
       flagged++;
     }
   }
