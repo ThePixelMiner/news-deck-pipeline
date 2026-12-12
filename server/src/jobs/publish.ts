@@ -118,11 +118,13 @@ export async function publish() {
   const recent = process.env.CARD_FILES === 'all' ? live : live.filter(c => +new Date(c.created_at) > Date.now() - 2 * 3.6e6);
   await pool(recent, 8, async c => {
     const sources = await q(`
-      select o.name, o.kind, o.lean, a.url, a.published_at
+      select o.name, o.kind, a.url, a.published_at, f.toward, coalesce(f.stance, 'neutral') as stance, f.evidence
       from card_sources cs join articles a on a.id = cs.article_id join outlets o on o.id = a.outlet_id
+      left join framings f on f.card_id = cs.card_id and f.article_id = a.id
       where cs.card_id = $1 order by a.published_at`, [c.id]);
-    const coverage = { govt: 0, neutral: 0, opposition: 0 } as Record<string, number>;
-    for (const s of sources) coverage[s.lean]++;
+    // How the reports frame it, judged per report from its own words (not by outlet).
+    const coverage = { supportive: 0, neutral: 0, critical: 0 } as Record<string, number>;
+    for (const s of sources) coverage[s.stance]++;
     const [poll] = await q(`
       select id, question_en, question_ta, options from polls
       where story_id = $1 and not paused and now() between opens_at and closes_at`, [c.story_id]);

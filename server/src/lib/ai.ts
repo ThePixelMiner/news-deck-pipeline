@@ -48,12 +48,18 @@ export const Draft = z.object({
   quote_by_en: z.string().nullable(),
   quote_by_ta: z.string().nullable(),
   timeline: z.array(z.object({ time: z.string(), en: z.string(), ta: z.string() })).max(5).nullable(),
+  framing: z.array(z.object({
+    report: z.number().int(),
+    toward: z.string().nullable(),
+    stance: z.enum(['supportive', 'critical', 'neutral']),
+    evidence: z.string().nullable(),
+  })),
   image_query: z.string(),
   is_news: z.boolean(),
 });
 export type Draft = z.infer<typeof Draft>;
 
-const PROMPT_VERSION = 'write-v2';
+const PROMPT_VERSION = 'write-v3';
 
 const RULES = (n: number) => `You write one news card for a Tamil Nadu news app from the reports given.
 Rules:
@@ -90,6 +96,12 @@ ${n >= 2
   quote_by_en / quote_by_ta: the speaker's name and role; else null.
 - timeline: only for style "developing": up to 5 updates, newest first, each with the report's time ("HH:MM" IST)
   and a line under 12 words in English and Tamil; else null.
+- framing: one entry per report (report = its number). Judge only how that report itself tells the story,
+  never the outlet's reputation. toward: the main government, party or leader whose actions the story is about
+  (e.g. "Tamil Nadu government", "Union government", "DMK"), or null if none. stance: "supportive" if the report's
+  own wording favours them (praise, their claims stated as fact, critics left out), "critical" if it disfavours them
+  (blame, loaded words, only critics quoted), else "neutral". Plain reporting of facts is "neutral".
+  evidence: for supportive or critical, up to 15 words copied EXACTLY from that report that show it; else null.
 - image_query: 2 to 5 English words to find a real photo of the story's subject in a free photo library:
   the place, landmark, public figure, organisation or object (e.g. "Chennai Marina beach", "Airbus A320",
   "Madras High Court", "M. K. Stalin"). Never a private person's name, never words like "news" or "photo".
@@ -158,6 +170,6 @@ export const Check = z.object({
 
 export async function checkCard(draft: Draft, reports: { outlet: string; title: string; body: string }[]) {
   const text = reports.map((r, i) => `REPORT ${i + 1} (${r.outlet})\n${r.title}\n${r.body}`).join('\n\n');
-  return Check.parse(await generateJson(`Check this news card against the reports. facts_supported: every claim is stated in at least one report. facts_two_sources: every claim is stated in at least two different reports (false if there is only one report). List every unsupported claim and every quote that does not match a report word for word. A line saying something is not yet known, or saying plainly who a story affects, is not a claim. Tamil lines that translate supported English facts are supported. \n\nCARD\n${JSON.stringify((({ image_query, is_news, style, scope, district, topic, risk, ...rest }) => rest)(draft))}\n\n${text}`, 0, Check));
+  return Check.parse(await generateJson(`Check this news card against the reports. facts_supported: every claim is stated in at least one report. facts_two_sources: every claim is stated in at least two different reports (false if there is only one report). List every unsupported claim and every quote that does not match a report word for word. A line saying something is not yet known, or saying plainly who a story affects, is not a claim. Tamil lines that translate supported English facts are supported. \n\nCARD\n${JSON.stringify((({ image_query, is_news, style, scope, district, topic, risk, framing, ...rest }) => rest)(draft))}\n\n${text}`, 0, Check));
 }
 

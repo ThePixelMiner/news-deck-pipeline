@@ -65,6 +65,16 @@ export async function edition() {
          timeline: draft.style === 'developing' ? draft.timeline : null,
        })]);
     for (const r of reports) await q(`insert into card_sources values ($1,$2) on conflict do nothing`, [card.id, r.article_id]);
+    // Framing per report, kept only when the quoted evidence really is in that report; otherwise it counts as neutral.
+    const norm = (t: string) => t.toLowerCase().replace(/[\s"'“”‘’]+/g, ' ').trim();
+    for (const f of draft.framing) {
+      const r = reports[f.report - 1];
+      if (!r) continue;
+      const ok = f.stance !== 'neutral' && f.evidence && norm(r.title + ' ' + r.body).includes(norm(f.evidence));
+      await q(`insert into framings (card_id, article_id, outlet_id, toward, stance, evidence)
+               select $1, $2, outlet_id, $3, $4, $5 from articles where id = $2 on conflict do nothing`,
+        [card.id, r.article_id, f.toward, ok ? f.stance : 'neutral', ok ? f.evidence : null]);
+    }
 
     await q(`update stories set status = $2, topic = $3, risk = $4, scope = $5, district = $6 where id = $1`,
       [id, status, draft.topic, draft.risk, draft.scope, draft.scope === 'local' ? draft.district : null]);
