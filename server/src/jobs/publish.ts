@@ -68,6 +68,7 @@ function styleExtra(c: any, lang: 'ta' | 'en') {
   let style = c.style;
   if (style === 'quote' && !x.quote) style = 'photo';
   if (style === 'developing' && !(x.timeline?.length >= 2)) style = 'photo';
+  if (style === 'video' && !x.video?.id) style = 'photo';
   return {
     style,
     why_here: x[`why_here_${lang}`] ?? null,
