@@ -134,6 +134,21 @@ export async function backfillImages() {
   await q(`update cards c set image_url = null, image_credit = null where c.image_credit is not null and exists (
     select 1 from cards d join stories s on s.id = d.story_id where s.status = 'live' and d.image_url = c.image_url
       and d.id <> c.id and d.created_at > c.created_at)`);
+  // Outlet photos that refuse to load inside another app (hotlink blocking, dead links): drop them so the
+  // next outlet's photo or a free library photo is used instead. Each photo is checked once.
+  const unchecked = await q<{ id: string; image_url: string }>(`select c.id, c.image_url from cards c join stories s on s.id = c.story_id
+    where s.status = 'live' and c.image_url is not null and c.image_credit is null
+      and coalesce(c.extra->>'img_ok', '') <> c.image_url order by c.created_at desc limit 80`);
+  const broken = new Set<string>();
+  await pool(unchecked, 8, async (c) => {
+    if (await loads(c.image_url)) await q(`update cards set extra = coalesce(extra, '{}'::jsonb) || jsonb_build_object('img_ok', image_url) where id = $1`, [c.id]);
+    else broken.add(c.image_url);
+  });
+  if (broken.size) {
+    await q(`update articles set image_url = null where image_url = any($1)`, [[...broken]]);
+    await q(`update cards set image_url = null where image_url = any($1)`, [[...broken]]);
+    console.log(`images: ${broken.size} outlet photos don't load in other apps, replacing`);
+  }
   const cards = await q<{ id: string; story_id: string; image_query: string | null; headline_en: string; topic: string | null; district: string | null }>(`
     select c.id, c.story_id, c.image_query, c.headline_en, s.topic, s.district from cards c join stories s on s.id = c.story_id
     where s.status = 'live' and c.image_url is null order by c.created_at desc limit 40`);
@@ -165,6 +180,18 @@ export async function backfillImages() {
     } else found.none++;
   }
   return found;
+}
+
+// Does the photo load the way a phone or browser in another app asks for it (foreign referrer, no cookies)?
+async function loads(url: string): Promise<boolean> {
+  try {
+    const r = await fetch(url, { signal: AbortSignal.timeout(8000), redirect: 'follow', headers: {
+      'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148',
+      Referer: 'https://pub-6dbafb5f5bff48f6bd3ebb4ae13164e5.r2.dev/', Range: 'bytes=0-2047', Accept: 'image/*' } });
+    const type = r.headers.get('content-type') ?? '';
+    await r.body?.cancel();
+    return (r.ok || r.status === 206) && type.startsWith('image/');
+  } catch { return false; }
 }
 
 const UA = { 'User-Agent': 'news-deck-pipeline/1.0 (https://github.com/ThePixelMiner/news-deck-pipeline)' };
