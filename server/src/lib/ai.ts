@@ -64,7 +64,8 @@ ${n >= 2
 - Headline: plain, under 12 words, no clickbait, no question unless it is a real policy question.
 - Summary: about 60 words, what happened, who it affects, what happens next.
 - style, the layout that fits the story best:
-  "number" when one figure is the story (rain mm, price, count);
+  "number" only when one measured figure IS the story (rain in mm, a price, a count of people, a percentage change);
+  never a date, a year, a time or a rank, and not when the figure is a side detail;
   "sides" when the topic is politics and there are clear government and opposition positions;
   "quote" when a named public figure's own words, given exactly in a report, are the heart of the story;
   "developing" when the reports describe an event still unfolding, with updates at different times;
