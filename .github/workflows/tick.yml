@@ -4,7 +4,7 @@ name: Tick
 on:
   workflow_dispatch:
   schedule:
-    - cron: '2-59/15 * * * *'   # every 15 min (public repo: free run time)
+    - cron: '*/15 * * * *'   # every 15 min (public repo: free run time)
 permissions:
   contents: read
 concurrency:
