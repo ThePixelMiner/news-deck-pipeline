@@ -24,8 +24,9 @@ export async function edition() {
   const out = { live: 0, editor: 0, rejected: 0 };
   // A few stories at a time: each needs two AI calls, and the models allow several in parallel.
   await pool(stories, Number(process.env.WRITE_CONCURRENCY ?? 4), async ({ id }) => {
-    const reports = await q<{ article_id: string; outlet: string; title: string; body: string; image_url: string | null }>(`
-      select a.id as article_id, o.name as outlet, a.title, coalesce(a.body,'') as body, a.image_url
+    const reports = await q<{ article_id: string; outlet: string; title: string; body: string; image_url: string | null; at: string }>(`
+      select a.id as article_id, o.name as outlet, a.title, coalesce(a.body,'') as body, a.image_url,
+        to_char(a.published_at at time zone 'Asia/Kolkata', 'HH24:MI "IST," DD Mon') as at
       from articles a join outlets o on o.id = a.outlet_id
       where a.story_id = $1 order by a.published_at desc limit 8`, [id]);
 
@@ -52,12 +53,16 @@ export async function edition() {
     const [prev] = await q<{ v: number }>(`select coalesce(max(version),0) as v from cards where story_id = $1`, [id]);
     const [card] = await q<{ id: string }>(`
       insert into cards (story_id, version, style, headline_en, headline_ta, summary_en, summary_ta,
-        big_number, side_govt, side_opp, record_shows, image_url, checks, image_query)
-      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) returning id`,
+        big_number, side_govt, side_opp, record_shows, image_url, checks, image_query, extra)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) returning id`,
       [id, prev.v + 1, draft.style, draft.headline_en, draft.headline_ta, draft.summary_en, draft.summary_ta,
        draft.big_number, draft.side_govt, draft.side_opp, draft.record_shows,
        reports.find(r => r.image_url)?.image_url ?? null,
-       JSON.stringify({ ...check, prompt_version: promptVersion }), draft.image_query]);
+       JSON.stringify({ ...check, prompt_version: promptVersion }), draft.image_query, JSON.stringify({
+         why_here_en: draft.why_here_en, why_here_ta: draft.why_here_ta, steps_en: draft.steps_en, steps_ta: draft.steps_ta,
+         quote: draft.style === 'quote' ? draft.quote : null, quote_by_en: draft.quote_by_en, quote_by_ta: draft.quote_by_ta,
+         timeline: draft.style === 'developing' ? draft.timeline : null,
+       })]);
     for (const r of reports) await q(`insert into card_sources values ($1,$2) on conflict do nothing`, [card.id, r.article_id]);
 
     await q(`update stories set status = $2, topic = $3, risk = $4, scope = $5, district = $6 where id = $1`,

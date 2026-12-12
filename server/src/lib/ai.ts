@@ -26,7 +26,7 @@ export async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>
 
 // What the writer must return for one story.
 export const Draft = z.object({
-  style: z.enum(['photo', 'number', 'sides']),
+  style: z.enum(['photo', 'magazine', 'explainer', 'quote', 'developing', 'number', 'sides']),
   headline_en: z.string(),
   headline_ta: z.string(),
   summary_en: z.string(),
@@ -40,12 +40,20 @@ export const Draft = z.object({
   topic: z.enum(['politics', 'government', 'courts', 'crime', 'weather', 'transport', 'economy', 'business', 'education', 'health', 'environment', 'sports', 'cinema', 'science', 'world', 'general']),
   risk: z.enum(['death', 'court', 'communal', 'breaking']).nullable(),
   ring_slides: z.array(z.object({ title: z.string(), text: z.string() })).min(3).max(6),
+  why_here_en: z.string(),
+  why_here_ta: z.string(),
+  steps_en: z.array(z.string()).length(3),
+  steps_ta: z.array(z.string()).length(3),
+  quote: z.string().nullable(),
+  quote_by_en: z.string().nullable(),
+  quote_by_ta: z.string().nullable(),
+  timeline: z.array(z.object({ time: z.string(), en: z.string(), ta: z.string() })).max(5).nullable(),
   image_query: z.string(),
   is_news: z.boolean(),
 });
 export type Draft = z.infer<typeof Draft>;
 
-const PROMPT_VERSION = 'write-v1';
+const PROMPT_VERSION = 'write-v2';
 
 const RULES = (n: number) => `You write one news card for a Tamil Nadu news app from the reports given.
 Rules:
@@ -55,9 +63,14 @@ ${n >= 2
 - Quote people only with words that appear exactly in a report.
 - Headline: plain, under 12 words, no clickbait, no question unless it is a real policy question.
 - Summary: about 60 words, what happened, who it affects, what happens next.
-- style: "number" when one figure is the story (rain mm, price, count); "sides" when the topic is politics
-  and there are clear government and opposition positions; otherwise "photo".
-- For "sides": state each side fairly in their own terms; record_shows is one checkable fact from a report.
+- style, the layout that fits the story best:
+  "number" when one figure is the story (rain mm, price, count);
+  "sides" when the topic is politics and there are clear government and opposition positions;
+  "quote" when a named public figure's own words, given exactly in a report, are the heart of the story;
+  "developing" when the reports describe an event still unfolding, with updates at different times;
+  "explainer" when the story is complex (a policy, a court ruling, a budget) and needs context to follow;
+  "magazine" when it changes daily life for people in one place (roads, water, power, schools, fares, services);
+  otherwise "photo".
 - big_number: only for style "number", the figure itself with its unit (e.g. "48 mm", "₹7,140"); else null.
 - side_govt, side_opp, record_shows: only for style "sides"; else null.
 - scope: where the story happens. "local" only for one Tamil Nadu district (set district to its name,
@@ -68,6 +81,14 @@ ${n >= 2
 - Never use party colours, never take a side, never guess.
 - risk: "death", "court", "communal" or "breaking" if the story involves any of these, else null.
 - Tamil text must be natural spoken-written Tamil, not a word-for-word translation.
+- why_here_en / why_here_ta: one line (under 20 words) on what this means for people in Tamil Nadu, or in the
+  district for local news. Only facts from the reports; if nothing is stated, say plainly who it affects.
+- steps_en / steps_ta: exactly 3 short lines (under 22 words each): what happened, why it matters, what happens next.
+  If the reports say nothing about what comes next, the third line says what is not yet known.
+- quote: only for style "quote": the speaker's words copied exactly from a report (in that report's language); else null.
+  quote_by_en / quote_by_ta: the speaker's name and role; else null.
+- timeline: only for style "developing": up to 5 updates, newest first, each with the report's time ("HH:MM" IST)
+  and a line under 12 words in English and Tamil; else null.
 - image_query: 2 to 5 English words to find a real photo of the story's subject in a free photo library:
   the place, landmark, public figure, organisation or object (e.g. "Chennai Marina beach", "Airbus A320",
   "Madras High Court", "M. K. Stalin"). Never a private person's name, never words like "news" or "photo".
@@ -120,8 +141,8 @@ async function generateJson(prompt: string, temperature: number, schema: z.ZodTy
   }
 }
 
-export async function writeCard(reports: { outlet: string; title: string; body: string }[]): Promise<{ draft: Draft; promptVersion: string }> {
-  const text = reports.map((r, i) => `REPORT ${i + 1} (${r.outlet})\n${r.title}\n${r.body}`).join('\n\n');
+export async function writeCard(reports: { outlet: string; title: string; body: string; at?: string }[]): Promise<{ draft: Draft; promptVersion: string }> {
+  const text = reports.map((r, i) => `REPORT ${i + 1} (${r.outlet}${r.at ? ', ' + r.at : ''})\n${r.title}\n${r.body}`).join('\n\n');
   const draft = Draft.parse(await generateJson(`${RULES(new Set(reports.map(r => r.outlet)).size)}\n\n${text}`, 0.2, Draft));
   return { draft, promptVersion: PROMPT_VERSION };
 }

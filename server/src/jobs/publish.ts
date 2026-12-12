@@ -61,6 +61,23 @@ function topicRings(cards: any[], district: string, lang: 'ta' | 'en') {
     .map(({ heat, ...r }) => r);
 }
 
+// The style's extra lines, in the deck's language.
+function styleExtra(c: any, lang: 'ta' | 'en') {
+  const x = c.extra ?? {};
+  // A style whose lines are missing falls back to the plain photo card.
+  let style = c.style;
+  if (style === 'quote' && !x.quote) style = 'photo';
+  if (style === 'developing' && !(x.timeline?.length >= 2)) style = 'photo';
+  return {
+    style,
+    why_here: x[`why_here_${lang}`] ?? null,
+    steps: x[`steps_${lang}`] ?? null,
+    quote: x.quote ?? null, quote_by: x[`quote_by_${lang}`] ?? null,
+    timeline: x.timeline?.map((t: any) => ({ time: t.time, text: t[lang] })) ?? null,
+    video: x.video ?? null,
+  };
+}
+
 const shorten = (t: string, words: number) => { const w = (t ?? '').split(/\s+/); return w.length > words ? w.slice(0, words).join(' ') + '…' : t; };
 
 export async function publish() {
@@ -83,10 +100,11 @@ export async function publish() {
       await put(`feed/${slug(district)}/${lang}/deck.json`, {
         updated: new Date().toISOString(),
         cards: mine.map(c => ({
-          id: c.id, story_id: c.story_id, style: c.style, scope: c.scope, topic: c.topic,
+          id: c.id, story_id: c.story_id, scope: c.scope, topic: c.topic,
           headline: lang === 'ta' ? c.headline_ta : c.headline_en,
           big_number: c.big_number, side_govt: c.side_govt, side_opp: c.side_opp, record_shows: c.record_shows,
-          image_url: c.image_url, image_credit: c.image_credit ?? null, source_count: c.source_count, outlet: c.outlet, created_at: c.created_at,
+          image_url: c.image_url, image_credit: c.image_credit ?? null, source_count: c.source_count,
+          ...styleExtra(c, lang), outlet: c.outlet, created_at: c.created_at,
         })),
       });
       await put(`feed/${slug(district)}/${lang}/rings.json`, { rings: topicRings(mine, district, lang) });
