@@ -116,30 +116,89 @@ async function attachToStory(articleId: string, vec: number[], o: Outlet) {
 
 const stripHtml = (s: string) => s.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 
-// Live cards without a photo: try the source articles' preview photos (a few per tick).
+// Live cards without a photo. Tried in order until one is found:
+// 1 the card's own source articles, 2 other outlets' articles on the same story, 3 Wikimedia Commons and
+// 4 Openverse (free licences, credited) using the writer's image_query, 5 the same libraries for the district or topic.
 export async function backfillImages() {
+  // Cards written before the "is it news?" check: hide the junk ones.
+  await q(`update stories set status = 'rejected' where status = 'live' and id in (
+    select story_id from cards where headline_en ~* 'no common news|not enough information|unrelated reports')`);
   // An image an outlet reuses on 3+ articles is its stock placeholder (logo, emblem), not a news photo: drop it.
   await q(`update articles set image_url = null where image_url in (
     select image_url from articles where image_url is not null group by image_url having count(*) >= 3)`);
   await q(`update articles set image_url = null where image_url ~* $1`, [PLACEHOLDER.source]);
-  await q(`update cards set image_url = null where image_url ~* $1`, [PLACEHOLDER.source]);
-  await q(`update cards set image_url = null where image_url is not null and image_url not in (
+  await q(`update cards set image_url = null where image_credit is null and image_url ~* $1`, [PLACEHOLDER.source]);
+  await q(`update cards set image_url = null where image_credit is null and image_url is not null and image_url not in (
     select image_url from articles where image_url is not null)`);
-  const cards = await q<{ id: string }>(`
-    select c.id from cards c join stories s on s.id = c.story_id
+  const cards = await q<{ id: string; story_id: string; image_query: string | null; headline_en: string; topic: string | null; district: string | null }>(`
+    select c.id, c.story_id, c.image_query, c.headline_en, s.topic, s.district from cards c join stories s on s.id = c.story_id
     where s.status = 'live' and c.image_url is null order by c.created_at desc limit 40`);
-  let images = 0;
+  const found = { outlet: 0, library: 0, fallback: 0, none: 0 };
   for (const c of cards) {
     const srcs = await q<{ id: string; url: string; image_url: string | null }>(`
-      select a.id, a.url, a.image_url from card_sources cs join articles a on a.id = cs.article_id
-      where cs.card_id = $1 order by a.published_at desc limit 3`, [c.id]);
+      select a.id, a.url, a.image_url from articles a
+      where a.id in (select article_id from card_sources where card_id = $1) or a.story_id = $2
+      order by (a.id in (select article_id from card_sources where card_id = $1)) desc, a.published_at desc limit 6`, [c.id, c.story_id]);
     let img = srcs.find(s => s.image_url)?.image_url ?? null;
-    for (const s of srcs) {
+    for (const s of srcs.slice(0, 4)) {
       if (img) break;
       img = await pageImage(s.url);
       if (img) await q(`update articles set image_url = $2 where id = $1`, [s.id, img]);
     }
-    if (img) { await q(`update cards set image_url = $2 where id = $1`, [c.id, img]); images++; }
+    if (img) { await q(`update cards set image_url = $2 where id = $1`, [c.id, img]); found.outlet++; continue; }
+
+    const query = c.image_query || c.headline_en.split(' ').slice(0, 5).join(' ');
+    let lib = await freePhoto(query);
+    let kind: 'library' | 'fallback' = 'library';
+    if (!lib) { lib = await freePhoto(fallbackQuery(c.topic, c.district)); kind = 'fallback'; }
+    if (lib) {
+      await q(`update cards set image_url = $2, image_credit = $3 where id = $1`, [c.id, lib.url, lib.credit]);
+      found[kind]++;
+    } else found.none++;
   }
-  return { images };
+  return found;
+}
+
+const UA = { 'User-Agent': 'news-deck-pipeline/1.0 (https://github.com/ThePixelMiner/news-deck-pipeline)' };
+const OPEN = /^(cc0|cc by|cc by-sa|pdm|public domain|cc-by|cc-by-sa)/i;
+const clean = (s: unknown) => String(s ?? '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
+
+// A photo with a free licence that allows reuse, and its credit line ("Photo: Name / Wikimedia Commons, CC BY-SA 4.0").
+export async function freePhoto(query: string): Promise<{ url: string; credit: string } | null> {
+  if (!query.trim()) return null;
+  try {
+    const u = `https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=6`
+      + `&gsrsearch=${encodeURIComponent(query + ' filetype:bitmap')}&prop=imageinfo&iiprop=url|extmetadata|size&iiurlwidth=1200`;
+    const j: any = await (await fetch(u, { headers: UA, signal: AbortSignal.timeout(10_000) })).json();
+    const pages = Object.values<any>(j.query?.pages ?? {}).sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+    for (const p of pages) {
+      const ii = p.imageinfo?.[0]; const m = ii?.extmetadata ?? {};
+      const lic = clean(m.LicenseShortName?.value);
+      if (!ii?.thumburl || !OPEN.test(lic) || (ii.width ?? 0) < 600 || ii.width < ii.height * 0.6) continue;
+      if (/logo|map|flag|seal|emblem|diagram|svg|chart|coat of arms/i.test(p.title)) continue;
+      return { url: ii.thumburl, credit: `Photo: ${clean(m.Artist?.value) || 'Unknown'} / Wikimedia Commons, ${lic}` };
+    }
+  } catch {}
+  try {
+    const r = await fetch(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(query)}&page_size=5&license_type=commercial&aspect_ratio=wide,square`,
+      { headers: UA, signal: AbortSignal.timeout(10_000) });
+    const j: any = await r.json();
+    for (const x of j.results ?? []) {
+      if (!x.url || (x.width && x.width < 600)) continue;
+      return { url: x.url, credit: `Photo: ${clean(x.creator) || 'Unknown'} / ${clean(x.source) || 'Openverse'}, ${String(x.license).toUpperCase()} ${x.license_version ?? ''}`.trim() };
+    }
+  } catch {}
+  return null;
+}
+
+// When nothing matches the story itself: a calm photo of the place or subject area.
+function fallbackQuery(topic: string | null, district: string | null): string {
+  const t: Record<string, string> = {
+    weather: 'monsoon rain India', transport: 'Chennai traffic road', courts: 'Madras High Court',
+    politics: 'Fort St. George Chennai', government: 'Fort St. George Chennai', economy: 'Indian rupee coins',
+    business: 'Indian rupee coins', education: 'Indian school classroom', health: 'hospital India', environment: 'Western Ghats forest',
+    sports: 'cricket stadium India', cinema: 'Indian cinema theatre', science: 'ISRO rocket launch', world: 'globe',
+    crime: 'Tamil Nadu police', general: 'Tamil Nadu',
+  };
+  return district ? `${district} city` : t[topic ?? 'general'] ?? 'Tamil Nadu';
 }

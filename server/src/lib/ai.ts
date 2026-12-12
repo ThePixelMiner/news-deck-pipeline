@@ -40,6 +40,8 @@ export const Draft = z.object({
   topic: z.enum(['politics', 'government', 'courts', 'crime', 'weather', 'transport', 'economy', 'business', 'education', 'health', 'environment', 'sports', 'cinema', 'science', 'world', 'general']),
   risk: z.enum(['death', 'court', 'communal', 'breaking']).nullable(),
   ring_slides: z.array(z.object({ title: z.string(), text: z.string() })).min(3).max(6),
+  image_query: z.string(),
+  is_news: z.boolean(),
 });
 export type Draft = z.infer<typeof Draft>;
 
@@ -65,7 +67,11 @@ ${n >= 2
 - ring_slides: 3 to 6 short slides (title under 5 words, text under 20 words) telling the story step by step.
 - Never use party colours, never take a side, never guess.
 - risk: "death", "court", "communal" or "breaking" if the story involves any of these, else null.
-- Tamil text must be natural spoken-written Tamil, not a word-for-word translation.`;
+- Tamil text must be natural spoken-written Tamil, not a word-for-word translation.
+- image_query: 2 to 5 English words to find a real photo of the story's subject in a free photo library:
+  the place, landmark, public figure, organisation or object (e.g. "Chennai Marina beach", "Airbus A320",
+  "Madras High Court", "M. K. Stalin"). Never a private person's name, never words like "news" or "photo".
+- is_news: false if the reports are not one real news event (empty, unrelated, an index page, an ad); else true.`;
 
 // Ask for JSON. Gemini's free tier first; if it is out of quota, OpenRouter's prepaid credit.
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));

@@ -37,6 +37,12 @@ export async function edition() {
       console.warn(`write failed for story ${id}:`, (err as Error).message.slice(0, 200));
       return; // try again next tick
     }
+    // Not a real story (index page, unrelated reports, "no common news"): reject without a card.
+    if (!draft.is_news || /no common news|not enough information|unrelated reports|no (single|clear) story/i.test(draft.headline_en)) {
+      await q(`update stories set status = 'rejected' where id = $1 and status = 'gathering'`, [id]);
+      out.rejected++;
+      return;
+    }
     const outlets = new Set(reports.map(r => r.outlet)).size;
     const passed = (outlets >= 2 ? check.facts_two_sources : check.facts_supported) && check.quotes_match;
     // single-source politics or risky stories always go to an editor
@@ -46,12 +52,12 @@ export async function edition() {
     const [prev] = await q<{ v: number }>(`select coalesce(max(version),0) as v from cards where story_id = $1`, [id]);
     const [card] = await q<{ id: string }>(`
       insert into cards (story_id, version, style, headline_en, headline_ta, summary_en, summary_ta,
-        big_number, side_govt, side_opp, record_shows, image_url, checks)
-      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning id`,
+        big_number, side_govt, side_opp, record_shows, image_url, checks, image_query)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) returning id`,
       [id, prev.v + 1, draft.style, draft.headline_en, draft.headline_ta, draft.summary_en, draft.summary_ta,
        draft.big_number, draft.side_govt, draft.side_opp, draft.record_shows,
        reports.find(r => r.image_url)?.image_url ?? null,
-       JSON.stringify({ ...check, prompt_version: promptVersion })]);
+       JSON.stringify({ ...check, prompt_version: promptVersion }), draft.image_query]);
     for (const r of reports) await q(`insert into card_sources values ($1,$2) on conflict do nothing`, [card.id, r.article_id]);
 
     await q(`update stories set status = $2, topic = $3, risk = $4, scope = $5, district = $6 where id = $1`,
