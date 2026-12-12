@@ -107,6 +107,7 @@ export async function publish() {
         cards: mine.map(c => ({
           id: c.id, story_id: c.story_id, scope: c.scope, topic: c.topic,
           headline: lang === 'ta' ? c.headline_ta : c.headline_en,
+          summary: lang === 'ta' ? c.summary_ta : c.summary_en,
           big_number: c.big_number, side_govt: c.side_govt, side_opp: c.side_opp, record_shows: c.record_shows,
           image_url: c.image_url, image_credit: c.image_credit ?? null, source_count: c.source_count,
           ...styleExtra(c, lang), outlet: c.outlet, created_at: c.created_at,
