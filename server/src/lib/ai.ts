@@ -191,3 +191,12 @@ CARD: ${card}
 FACT-CHECK: ${factCheck}`, 0, r));
   return out.relation;
 }
+
+// Newsroom edits and desk stories are written in English; this fills in the Tamil.
+export async function translateCard(en: { headline: string; summary: string; why_here: string | null }) {
+  const T = z.object({ headline_ta: z.string(), summary_ta: z.string(), why_here_ta: z.string().nullable() });
+  return T.parse(await generateJson(`Translate this news card into clear, natural Tamil for a news app in Tamil Nadu.
+Keep names, numbers and places exact. Same meaning, no additions. why_here_ta is null if why_here is null.
+
+${JSON.stringify(en)}`, 0, T));
+}
